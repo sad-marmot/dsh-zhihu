@@ -1,4 +1,4 @@
-# @local/dsh-zhihu
+# @sad-marmot/dsh-zhihu
 
 DSH（DeepSeek Harness）侧边栏知乎阅读插件：**推荐 / 热榜信息流、展开回答全文、完整问题内容、评论区**。纯匿名 web 接口 + 本机登录 Cookie，**无需知乎开放平台 key**。
 
@@ -12,11 +12,19 @@ DSH（DeepSeek Harness）侧边栏知乎阅读插件：**推荐 / 热榜信息�
 
 ## 安装
 
+从 npm 安装（推荐）：
+
+```bash
+dsh plugin --profile <你的profile> add @sad-marmot/dsh-zhihu
+```
+
+或从源码本地安装：克隆本仓库后执行
+
 ```bash
 dsh plugin --profile <你的profile> add <本仓库克隆目录>
 ```
 
-或在 DSH「设置 → 插件」中本地安装本目录，重启 profile 即可。
+也可在 DSH「设置 → 插件」中本地安装，重启 profile 即可。
 
 ## 配置
 

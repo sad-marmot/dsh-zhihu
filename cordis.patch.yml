@@ -1,4 +1,4 @@
 - insert:
     - id: zhihu
-      name: '@local/dsh-zhihu'
+      name: '@sad-marmot/dsh-zhihu'
       config: {}
