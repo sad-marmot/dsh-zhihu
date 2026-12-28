@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "知乎",
+    "description": "在侧边栏面板阅读知乎：推荐/热榜、展开回答全文与评论区。使用匿名 web 接口与本机登录 Cookie，无需开放平台 key。",
+    "detail": "docs/DETAIL.md"
+  }
+}

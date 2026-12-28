@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Zhihu",
+    "description": "Read Zhihu in a sidebar panel: recommend/hot-list feeds, expandable full answers and comments via the anonymous web APIs and your own login cookie. No open-platform key.",
+    "detail": "docs/DETAIL.md"
+  }
+}
