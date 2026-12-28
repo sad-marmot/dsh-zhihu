@@ -1,4 +1,4 @@
-# @sad-marmot/dsh-zhihu
+# @qbj/dsh-zhihu
 
 DSH（DeepSeek Harness）侧边栏知乎阅读插件：**推荐 / 热榜信息流、展开回答全文、完整问题内容、评论区**。纯匿名 web 接口 + 本机登录 Cookie，**无需知乎开放平台 key**。
 
@@ -15,7 +15,7 @@ DSH（DeepSeek Harness）侧边栏知乎阅读插件：**推荐 / 热榜信息�
 从 npm 安装（推荐）：
 
 ```bash
-dsh plugin --profile <你的profile> add @sad-marmot/dsh-zhihu
+dsh plugin --profile <你的profile> add @qbj/dsh-zhihu
 ```
 
 或从源码本地安装：克隆本仓库后执行

@@ -211,7 +211,7 @@ const CSS = `
 `;
 
 window.__ModuleLoader__.load({
-  id: '@sad-marmot/dsh-zhihu',
+  id: '@qbj/dsh-zhihu',
   factory(require) {
     const React = require('react');
     const { useState, useEffect, useCallback, useRef } = React;
