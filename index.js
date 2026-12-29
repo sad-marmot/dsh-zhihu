@@ -176,13 +176,14 @@ export async function apply(ctx, config) {
         }
         const offset = clampInt(params.get('offset'), 0, Number.MAX_SAFE_INTEGER, 0);
         const limit = clampInt(params.get('limit'), 1, 50, 10);
+        const order = params.get('order') === 'time' ? 'time' : 'default';
         // Full content via the signed internal API; requires the login cookie.
         const cookie = await resolveCookie();
         if (!cookie) {
           throw fail('no-cookie', '展开回答全文需要登录：请在「设置 → 知乎」导入登录 Cookie。');
         }
-        const internal = await zhihu.internalAnswers(cookie, questionUrl, offset, Math.min(20, limit));
-        return { source: 'internal', ...internal };
+        const internal = await zhihu.internalAnswers(cookie, questionUrl, offset, Math.min(20, limit), order);
+        return { source: 'internal', order, ...internal };
       }
       case 'GET question': {
         const questionUrl = normalizeQuestionUrl(params.get('url') ?? '');
@@ -201,7 +202,8 @@ export async function apply(ctx, config) {
         if (!cookie) throw fail('no-cookie', '评论区需要登录（设置 → 知乎 → 登录 Cookie）。');
         // comment_v5 offsets are opaque cursors — pass through untouched.
         const offsetCursor = (params.get('offset') ?? '').trim();
-        return zhihu.comments(cookie, 'root', id, offsetCursor, clampInt(params.get('limit'), 1, 20, 10));
+        const orderBy = params.get('order') === 'ts' ? 'ts' : 'score';
+        return zhihu.comments(cookie, 'root', id, offsetCursor, clampInt(params.get('limit'), 1, 20, 10), orderBy);
       }
       case 'GET child-comments': {
         const id = (params.get('id') ?? '').replace(/\D/g, '');
@@ -209,7 +211,7 @@ export async function apply(ctx, config) {
         const cookie = await resolveCookie();
         if (!cookie) throw fail('no-cookie', '评论区需要登录（设置 → 知乎 → 登录 Cookie）。');
         const offsetCursor = (params.get('offset') ?? '').trim();
-        return zhihu.comments(cookie, 'child', id, offsetCursor, clampInt(params.get('limit'), 1, 20, 10));
+        return zhihu.comments(cookie, 'child', id, offsetCursor, clampInt(params.get('limit'), 1, 20, 10), 'score');
       }
       case 'POST cookie': {
         const body = await readBody(req);

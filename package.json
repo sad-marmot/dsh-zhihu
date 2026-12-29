@@ -1,6 +1,6 @@
 {
   "name": "@qbj/dsh-zhihu",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zhihu reader panel for the DSH sidebar: recommend/hot-list feeds, expandable full answers and comments over anonymous web APIs and the user's own login cookie. No open-platform key.",
   "keywords": [
     "dsh",
@@ -55,7 +55,9 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "platform": "web",
       "immediately": true

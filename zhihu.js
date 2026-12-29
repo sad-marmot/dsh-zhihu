@@ -116,9 +116,12 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
   const cache = new Map();
   let lastUpstreamAt = 0;
   let cap = null;
+  // Adaptive pacing: stretches on risk-control signals, relaxes on success.
+  let backoffMs = 0;
 
   async function throttle() {
-    const wait = lastUpstreamAt + minIntervalMs - Date.now();
+    const interval = minIntervalMs + backoffMs;
+    const wait = lastUpstreamAt + interval - Date.now();
     if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
     lastUpstreamAt = Date.now();
   }
@@ -262,6 +265,13 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
           'x-zse-96': signPath(pathWithQuery, dC0),
         },
       });
+      // Risk-control adaptive backoff: failures stretch the pacing window,
+      // successes relax it — deep paging stays under the throttle radar.
+      if (status === 200) {
+        backoffMs = Math.max(0, backoffMs - 250);
+      } else if (status === 403 || status === 429 || status >= 500) {
+        backoffMs = Math.min(6000, backoffMs + 1000);
+      }
       return { status, body };
     },
 
@@ -280,11 +290,12 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
      * Tries api.zhihu.com first and remembers the working base; maps
      * rows defensively so first-run field drift degrades to excerpt only.
      */
-    async internalAnswers(cookieString, questionUrl, offset = 0, limit = 5) {
+    async internalAnswers(cookieString, questionUrl, offset = 0, limit = 5, order = 'default') {
       const qid = /question\/(\d+)/.exec(questionUrl)?.[1];
       if (!qid) throw fail('bad-request', '无法从链接解析问题 id。');
       this.consumeInternalQuota();
-      const path = `/api/v4/questions/${qid}/feeds?include=content,excerpt,voteup_count,comment_count&limit=${Math.min(20, Math.max(1, limit))}&offset=${Math.max(0, offset)}&order=default`;
+      const feedsOrder = order === 'time' ? 'time' : 'default';
+      const path = `/api/v4/questions/${qid}/feeds?include=content,excerpt,voteup_count,comment_count&limit=${Math.min(20, Math.max(1, limit))}&offset=${Math.max(0, offset)}&order=${feedsOrder}`;
       const { status, body } = await this.internalRequest(path, cookieString);
       if (status !== 200 || body === null || typeof body !== 'object' || !Array.isArray(body.data)) {
         const code = body !== null && typeof body === 'object' && body.error !== null && typeof body.error === 'object'
@@ -345,9 +356,11 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
      * via the internal comment API (v5, signed + login).
      * kind: 'root' (targetId = answer id) | 'child' (targetId = comment id).
      */
-    async comments(cookieString, kind, targetId, offset = '', limit = 10) {
+    async comments(cookieString, kind, targetId, offset = '', limit = 10, orderBy = 'score') {
       this.consumeInternalQuota();
       const lim = Math.min(20, Math.max(1, limit));
+      // comment_v5 sorter accepts score (default) and ts (time).
+      const ob = orderBy === 'ts' ? 'ts' : 'score';
       const cursor = typeof offset === 'string' && offset.length > 0 && offset.length <= 256 && !/[\s\u0000-\u001f\u007f]/.test(offset)
         ? offset
         : typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 ? String(offset)
@@ -366,14 +379,14 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
         ? [
           // Ground truth (captured from live web, 2026-12): comment_v5 uses
           // SINGULAR comment/{cid}/child_comment on www.
-          { base: 'https://www.zhihu.com', path: `/api/v4/comment_v5/comment/${targetId}/child_comment?order_by=score&limit=${lim}&offset=${encodeURIComponent(cursor)}` },
-          { base: 'https://www.zhihu.com', path: `/api/v4/comment_v5/comment/${targetId}/child_comment?order_by=score&limit=${lim}&offset=${encodeURIComponent(cursor || '0')}` },
-          { base: 'https://api.zhihu.com', path: `/v4/comment_v5/comment/${targetId}/child_comment?order_by=score&limit=${lim}&offset=${encodeURIComponent(cursor)}` },
+          { base: 'https://www.zhihu.com', path: `/api/v4/comment_v5/comment/${targetId}/child_comment?order_by=${ob}&limit=${lim}&offset=${encodeURIComponent(cursor)}` },
+          { base: 'https://www.zhihu.com', path: `/api/v4/comment_v5/comment/${targetId}/child_comment?order_by=${ob}&limit=${lim}&offset=${encodeURIComponent(cursor || '0')}` },
+          { base: 'https://api.zhihu.com', path: `/v4/comment_v5/comment/${targetId}/child_comment?order_by=${ob}&limit=${lim}&offset=${encodeURIComponent(cursor)}` },
           { base: 'https://www.zhihu.com', path: `/api/v4/comments/${targetId}/child_comments?order=normal&limit=${lim}&offset=${legacyOff}` },
         ]
         : [
-          { base: 'https://www.zhihu.com', path: `/api/v4/comment_v5/answers/${targetId}/root_comment?order_by=score&limit=${lim}&offset=${v5Offset}` },
-          { base: 'https://api.zhihu.com', path: `/v4/comment_v5/answers/${targetId}/root_comment?order_by=score&limit=${lim}&offset=${v5Offset}` },
+          { base: 'https://www.zhihu.com', path: `/api/v4/comment_v5/answers/${targetId}/root_comment?order_by=${ob}&limit=${lim}&offset=${v5Offset}` },
+          { base: 'https://api.zhihu.com', path: `/v4/comment_v5/answers/${targetId}/root_comment?order_by=${ob}&limit=${lim}&offset=${v5Offset}` },
           { base: 'https://www.zhihu.com', path: `/api/v4/answers/${targetId}/root_comments?order=normal&limit=${lim}&offset=${legacyOff}&status=open` },
         ];
       let lastStatus = 0;

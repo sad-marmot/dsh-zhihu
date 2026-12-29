@@ -20,8 +20,7 @@ const DICT = {
     title: '知乎热榜',
     tabHot: '热榜',
     tabRecommend: '推荐',
-    loadMoreRec: '加载更多推荐',
-    refresh: '刷新',
+     refresh: '刷新',
     loading: '加载中…',
     empty: '热榜暂无数据',
     loadFailed: '加载失败',
@@ -49,6 +48,9 @@ const DICT = {
     collapseAnswer: '折叠该回答',
     noQuestionDetail: '（该问题没有补充描述）',
     answersCollapsedHint: '回答默认折叠 · 点击标题阅读全文',
+    sortDefault: '默认',
+    sortNewest: '最新',
+    sortHot: '热门',
     digestLabel: '问题摘要（点击展开完整内容）',
     questionFullLabel: '问题全文',
     commentsLabel: '评论',
@@ -81,8 +83,7 @@ const DICT = {
     title: 'Zhihu hot list',
     tabHot: 'Hot list',
     tabRecommend: 'Recommended',
-    loadMoreRec: 'Load more recommendations',
-    refresh: 'Refresh',
+     refresh: 'Refresh',
     loading: 'Loading…',
     empty: 'The hot list is empty.',
     loadFailed: 'Failed to load',
@@ -108,6 +109,9 @@ const DICT = {
     collapseAnswer: 'Collapse this answer',
     noQuestionDetail: '(This question has no extra description.)',
     answersCollapsedHint: 'Answers collapsed by default · click a title to read the full text',
+    sortDefault: 'Default',
+    sortNewest: 'Newest',
+    sortHot: 'Top',
     digestLabel: 'Question digest (click to expand)',
     questionFullLabel: 'Full question',
     commentsLabel: 'Comments',
@@ -185,6 +189,13 @@ const CSS = `
 .dzh-comment .dzh-content{font-size:12px;color:var(--dsw-alias-label-secondary);}
 .dzh-commentmeta{display:flex;gap:10px;align-items:center;}
 .dzh-children{margin-left:24px;border-left:2px dashed var(--dsw-alias-border-l1);padding-left:10px;display:flex;flex-direction:column;gap:8px;}
+.dzh-sortpills{display:inline-flex;gap:4px;margin-left:auto;}
+.dzh-sortpill{border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:999px;padding:1px 10px;cursor:pointer;font-size:11px;}
+.dzh-sortpill.active{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:#fff;}
+.dzh-content img{cursor:zoom-in;}
+.dzh-lightbox{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;z-index:200;cursor:zoom-out;padding:24px;}
+.dzh-lightbox img{max-width:92vw;max-height:84vh;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.5);}
+.dzh-lightbox-alt{color:#ddd;font-size:12px;max-width:80vw;text-align:center;}
 .dzh-err{color:var(--dsw-alias-state-error-primary);}
 .dzh-note{color:var(--dsw-alias-label-secondary);}
 /* settings page */
@@ -366,7 +377,13 @@ window.__ModuleLoader__.load({
       const [comments, setComments] = useState({});
       const [children, setChildren] = useState({});
       const [commentsOpen, setCommentsOpen] = useState({});
+      const [answersOrder, setAnswersOrder] = useState({});
+      const [commentsOrder, setCommentsOrder] = useState({});
+      const [lightbox, setLightbox] = useState(null);
       const pendingComments = useRef(new Set());
+      const recommendRef = useRef(recommend);
+      const recommendSentinel = useRef(null);
+      recommendRef.current = recommend;
 
       const loadQuestionFull = useCallback(async (questionUrl) => {
         setQuestionFull(current => ({ ...current, [questionUrl]: { phase: 'loading' } }));
@@ -381,20 +398,23 @@ window.__ModuleLoader__.load({
         }
       }, []);
 
-      const loadComments = useCallback(async (aid, offset, append) => {
+      const loadComments = useCallback(async (aid, offset, append, order = 'score') => {
         setComments(current => {
           const prev = current[aid] ?? { items: [] };
           return { ...current, [aid]: { ...prev, phase: 'loading', error: null } };
         });
         try {
-          const value = await callApi('comments', `?id=${aid}&offset=${offset}&limit=10`);
+          const value = await callApi('comments', `?id=${aid}&offset=${offset}&limit=10&order=${order}`);
           setComments(current => {
             const prev = current[aid] ?? { items: [] };
+            const merged = append
+              ? [...prev.items, ...value.items.filter(item => !prev.items.some(p => p.id && p.id === item.id))]
+              : value.items;
             return {
               ...current,
               [aid]: {
                 phase: 'ready',
-                items: append ? [...prev.items, ...value.items] : value.items,
+                items: merged,
                 nextOffset: value.paging.nextOffset,
                 isEnd: value.paging.isEnd,
                 error: null,
@@ -514,7 +534,7 @@ window.__ModuleLoader__.load({
         return off;
       }, [loadHotList]);
 
-      const loadAnswers = useCallback(async (questionUrl, offset, append) => {
+      const loadAnswers = useCallback(async (questionUrl, offset, append, order = 'default') => {
         setAnswers(current => {
           const previous = current[questionUrl] ?? { items: [] };
           const base = append ? previous : { items: [] };
@@ -524,10 +544,14 @@ window.__ModuleLoader__.load({
           };
         });
         try {
-          const value = await callApi('answers', `?url=${encodeURIComponent(questionUrl)}&offset=${offset}&limit=10`);
+          const value = await callApi('answers', `?url=${encodeURIComponent(questionUrl)}&offset=${offset}&limit=10&order=${order}`);
           setAnswers(current => {
             const previous = current[questionUrl] ?? { items: [] };
-            const items = append ? [...previous.items, ...value.items] : value.items;
+            // The feeds endpoint may repeat answers across pages (offset-based
+            // paging on a shifting list) — dedupe by answer URL.
+            const items = append
+              ? [...previous.items, ...value.items.filter(item => !previous.items.some(p => p.url && p.url === item.url))]
+              : value.items;
             return {
               ...current,
               [questionUrl]: {
@@ -536,6 +560,7 @@ window.__ModuleLoader__.load({
                 nextOffset: value.paging.nextOffset,
                 isEnd: value.paging.isEnd,
                 error: null,
+                order,
               },
             };
           });
@@ -555,8 +580,60 @@ window.__ModuleLoader__.load({
           ...current,
           [expanded]: { phase: 'loading', items: [], nextOffset: null, isEnd: true, error: null },
         }));
-        void loadAnswers(expanded, 0, false);
+        void loadAnswers(expanded, 0, false, answersOrder[expanded] ?? 'default');
       }, [expanded, login.configured, login.valid, loadAnswers]);
+
+      /** Switch answer sort: reset paging state for the question and refetch. */
+      const changeAnswersOrder = useCallback((questionUrl, order) => {
+        setAnswersOrder(current => ({ ...current, [questionUrl]: order }));
+        setOpenAnswers(current => ({ ...current, [questionUrl]: [] }));
+        setAnswers(current => ({
+          ...current,
+          [questionUrl]: { phase: 'loading', items: [], nextOffset: null, isEnd: true, error: null },
+        }));
+        void loadAnswers(questionUrl, 0, false, order);
+      }, [loadAnswers]);
+
+      /** Collapse every opened answer of one question. */
+      const collapseAllAnswers = useCallback(questionUrl => {
+        setOpenAnswers(current => ({ ...current, [questionUrl]: [] }));
+      }, []);
+
+      /** Switch comment sort: reset and refetch the root page. */
+      const changeCommentsOrder = useCallback((aid, order) => {
+        setCommentsOrder(current => ({ ...current, [aid]: order }));
+        setComments(current => ({
+          ...current,
+          [aid]: { phase: 'loading', items: [], nextOffset: null, isEnd: true, error: null },
+        }));
+        void loadComments(aid, 0, false, order);
+      }, [loadComments]);
+
+      // Infinite scroll for the recommend feed: a sentinel below the list
+      // triggers the next cursor page while it is visible and more remain.
+      useEffect(() => {
+        if (tab !== 'recommend') return;
+        const st = recommendRef.current;
+        const sentinel = recommendSentinel.current;
+        if (!sentinel) return;
+        if (!(st.phase === 'ready' && !st.isEnd && st.nextCursor)) return;
+        const observer = new IntersectionObserver(entries => {
+          if (!entries.some(e => e.isIntersecting)) return;
+          const cur = recommendRef.current;
+          if (cur.phase === 'loading' || cur.isEnd || !cur.nextCursor) return;
+          void loadRecommend(cur.nextCursor, true);
+        }, { rootMargin: '200px' });
+        observer.observe(sentinel);
+        return () => observer.disconnect();
+      }, [tab, recommend.phase, recommend.isEnd, recommend.nextCursor, loadRecommend]);
+
+      // Lightbox closes on Escape like the host modals.
+      useEffect(() => {
+        if (!lightbox) return;
+        const onKey = event => { if (event.key === 'Escape') setLightbox(null); };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+      }, [lightbox]);
 
       const toggle = useCallback(item => {
         setExpanded(current => (current === item.url ? null : item.url));
@@ -577,7 +654,17 @@ window.__ModuleLoader__.load({
       function richText(content, key) {
         if (!content) return null;
         return content.includes('<')
-          ? h('div', { className: 'dzh-content', key, dangerouslySetInnerHTML: { __html: content } })
+          ? h('div', {
+            className: 'dzh-content', key,
+            dangerouslySetInnerHTML: { __html: content },
+            onClick: event => {
+              const target = event.target;
+              if (target && target.tagName === 'IMG') {
+                event.preventDefault();
+                setLightbox({ src: target.currentSrc || target.src, alt: target.alt || '' });
+              }
+            },
+          })
           : h('span', { key }, content);
       }
 
@@ -673,6 +760,17 @@ window.__ModuleLoader__.load({
         const st = comments[aid];
         const open = !!commentsOpen[aid];
         const count = st && st.phase === 'ready' ? st.items.length : null;
+        const order = commentsOrder[aid] ?? 'score';
+        const sortPills = h('span', { className: 'dzh-sortpills', key: 'sort', onClick: event => event.stopPropagation() },
+          h('button', {
+            className: order === 'score' ? 'dzh-sortpill active' : 'dzh-sortpill',
+            onClick: () => changeCommentsOrder(aid, 'score'),
+          }, t('sortHot')),
+          h('button', {
+            className: order === 'ts' ? 'dzh-sortpill active' : 'dzh-sortpill',
+            onClick: () => changeCommentsOrder(aid, 'ts'),
+          }, t('sortNewest')),
+        );
         const body = !st || st.phase === 'loading'
           ? [h('div', { className: 'dzh-note', key: 'cload' }, t('loading'))]
           : st.phase === 'error'
@@ -684,7 +782,7 @@ window.__ModuleLoader__.load({
                 !st.isEnd
                   ? h('a', {
                     className: 'dzh-link', href: '#',
-                    onClick: event => { event.preventDefault(); void loadComments(aid, Number(st.nextOffset ?? 0), true); },
+                    onClick: event => { event.preventDefault(); void loadComments(aid, Number(st.nextOffset ?? 0), true, order); },
                   }, t('moreComments'))
                   : null,
                 !st.isEnd ? ' · ' : null,
@@ -701,6 +799,7 @@ window.__ModuleLoader__.load({
           },
             h('span', { className: 'dzh-note', style: { fontSize: 11, fontWeight: 600 } },
               `${t('commentsLabel')}${count !== null ? ` · ${count}` : ''}`),
+            open ? sortPills : null,
             h('span', { className: 'dzh-meta', 'aria-hidden': true }, open ? '▾' : '▸'),
           ),
           open ? body : null,
@@ -717,7 +816,17 @@ window.__ModuleLoader__.load({
           parts.push(h('div', { key: 'qfull' },
             h('div', { className: 'dzh-note', key: 'qlabel2', style: { fontSize: 11, fontWeight: 600 } }, t('questionFullLabel')),
             qState.detail
-              ? h('div', { className: 'dzh-content dzh-qcontent', dangerouslySetInnerHTML: { __html: qState.detail } })
+              ? h('div', {
+                className: 'dzh-content dzh-qcontent',
+                dangerouslySetInnerHTML: { __html: qState.detail },
+                onClick: event => {
+                  const target = event.target;
+                  if (target && target.tagName === 'IMG') {
+                    event.preventDefault();
+                    setLightbox({ src: target.currentSrc || target.src, alt: target.alt || '' });
+                  }
+                },
+              })
               : h('div', { className: 'dzh-note' }, t('noQuestionDetail')),
             h('div', { className: 'dzh-note', key: 'qlen', style: { fontSize: 11 } },
               `问题正文 ${qState.detailChars || 0} 字（上游原始 ${qState.detailLength || 0} 字）`),
@@ -767,10 +876,30 @@ window.__ModuleLoader__.load({
           } else if (state.phase === 'error') {
             parts.push(h('div', { className: 'dzh-err', key: 'aerr' }, state.error));
           } else {
+            const aOrder = answersOrder[item.url] ?? 'default';
             if (state.items.length > 0) {
-              parts.push(h('div', { className: 'dzh-note', key: 'hint', style: { fontSize: 11 } }, t('answersCollapsedHint')));
+              parts.push(h('div', { className: 'dzh-answerhead', key: 'hint' },
+                h('span', { className: 'dzh-note', style: { fontSize: 11 } }, t('answersCollapsedHint')),
+                h('span', { className: 'dzh-sortpills' },
+                  h('button', {
+                    className: aOrder === 'default' ? 'dzh-sortpill active' : 'dzh-sortpill',
+                    onClick: () => changeAnswersOrder(item.url, 'default'),
+                  }, t('sortDefault')),
+                  h('button', {
+                    className: aOrder === 'time' ? 'dzh-sortpill active' : 'dzh-sortpill',
+                    onClick: () => changeAnswersOrder(item.url, 'time'),
+                  }, t('sortNewest')),
+                ),
+              ));
             }
             const opened = openAnswers[item.url] ?? [];
+            const openImage = event => {
+              const target = event.target;
+              if (target && target.tagName === 'IMG') {
+                event.preventDefault();
+                setLightbox({ src: target.currentSrc || target.src, alt: target.alt || '' });
+              }
+            };
             parts.push(...state.items.map((answer, index) => {
               const isOpen = opened.includes(index);
               const aid = answer.url ? (/answer\/(\d+)/.exec(answer.url) || [])[1] : null;
@@ -786,7 +915,7 @@ window.__ModuleLoader__.load({
                 !isOpen && (answer.excerpt || answer.summary)
                   ? h('p', { className: 'dzh-excerpt' }, answer.excerpt || answer.summary) : null,
                 isOpen && answer.content
-                  ? h('div', { className: 'dzh-content', dangerouslySetInnerHTML: { __html: answer.content } })
+                  ? h('div', { className: 'dzh-content', dangerouslySetInnerHTML: { __html: answer.content }, onClick: openImage })
                   : null,
                 isOpen && answer.url ? h('div', { className: 'dzh-links' },
                   h('a', { className: 'dzh-link', href: answer.url, target: '_blank', rel: 'noreferrer' }, t('openAnswer')),
@@ -797,11 +926,23 @@ window.__ModuleLoader__.load({
               );
             }));
             if (state.items.length === 0) parts.push(h('div', { className: 'dzh-note', key: 'anone' }, t('notLoggedIn')));
-            if (!state.isEnd) {
-              parts.push(h('button', {
-                className: 'dzh-btn', key: 'more',
-                onClick: () => void loadAnswers(item.url, Number(state.nextOffset ?? 0), true),
-              }, t('loadMore')));
+            const hasOpen = opened.length > 0;
+            if (!state.isEnd || hasOpen) {
+              parts.push(h('div', { className: 'dzh-links', key: 'alistfoot' },
+                !state.isEnd
+                  ? h('button', {
+                    className: 'dzh-btn',
+                    onClick: () => void loadAnswers(item.url, Number(state.nextOffset ?? 0), true, aOrder),
+                  }, t('loadMore'))
+                  : null,
+                !state.isEnd && hasOpen ? ' · ' : null,
+                hasOpen
+                  ? h('a', {
+                    className: 'dzh-link', href: '#',
+                    onClick: event => { event.preventDefault(); collapseAllAnswers(item.url); },
+                  }, t('collapseAnswer'))
+                  : null,
+              ));
             } else if (state.items.length > 0) {
               parts.push(h('div', { className: 'dzh-note', key: 'aend' }, t('noMore')));
             }
@@ -837,13 +978,16 @@ window.__ModuleLoader__.load({
             ),
             expanded === item.url ? renderDetail(item) : null,
           )),
+          // Infinite scroll sentinel: observed while more pages remain; when
+          // everything is loaded it just reads as the end of the feed.
           !recommend.isEnd
-            ? h('button', {
-              className: 'dzh-btn', key: 'recmore',
-              disabled: recommend.phase === 'loading',
-              onClick: () => void loadRecommend(recommend.nextCursor, true),
-            }, recommend.phase === 'loading' ? t('loading') : t('loadMoreRec'))
-            : h('div', { className: 'dzh-note', key: 'recend' }, t('noMore')),
+            ? h('div', {
+              key: 'recsentinel',
+              ref: recommendSentinel,
+              className: 'dzh-note',
+              style: { textAlign: 'center', padding: '8px 0' },
+            }, recommend.phase === 'loading' ? t('loading') : '')
+            : h('div', { className: 'dzh-note', key: 'recend', style: { textAlign: 'center' } }, t('noMore')),
         ];
       }
 
@@ -874,6 +1018,16 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'dzh-body' },
           tab === 'hot' ? renderHotList() : renderRecommend()),
+        lightbox ? h('div', {
+          className: 'dzh-lightbox',
+          role: 'dialog',
+          'aria-modal': true,
+          'aria-label': lightbox.alt || 'image',
+          onClick: () => setLightbox(null),
+        },
+          h('img', { src: lightbox.src, alt: lightbox.alt || '' }),
+          lightbox.alt ? h('div', { className: 'dzh-lightbox-alt' }, lightbox.alt) : null,
+        ) : null,
       );
     }
 
