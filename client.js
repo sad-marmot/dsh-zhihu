@@ -388,7 +388,19 @@ window.__ModuleLoader__.load({
       answersRef.current = answers;
       const recommendRef = useRef(recommend);
       const recommendSentinel = useRef(null);
+      const itemRefs = useRef({});
       recommendRef.current = recommend;
+
+      /** After a collapse shrinks the list, restore the viewport to the question row. */
+      const scrollToQuestion = useCallback(itemUrl => {
+        const row = itemRefs.current[itemUrl];
+        if (!row) return;
+        const container = row.closest('.dzh-body');
+        if (!container) return;
+        const cRect = container.getBoundingClientRect();
+        const rRect = row.getBoundingClientRect();
+        container.scrollTop += rRect.top - cRect.top - 8;
+      }, []);
 
       const loadQuestionFull = useCallback(async (questionUrl) => {
         setQuestionFull(current => ({ ...current, [questionUrl]: { phase: 'loading' } }));
@@ -653,8 +665,14 @@ window.__ModuleLoader__.load({
       }, [lightbox]);
 
       const toggle = useCallback(item => {
-        setExpanded(current => (current === item.url ? null : item.url));
-      }, []);
+        const collapsing = item.url === expanded;
+        setExpanded(collapsing ? null : item.url);
+        if (collapsing) {
+          // Restore the viewport after the detail unmounts (height shrinks),
+          // so the user lands back on the question row instead of the list end.
+          requestAnimationFrame(() => requestAnimationFrame(() => scrollToQuestion(item.url)));
+        }
+      }, [expanded, scrollToQuestion]);
 
       function fmtTime(seconds) {
         if (!seconds) return '';
@@ -959,7 +977,11 @@ window.__ModuleLoader__.load({
             if (state.items.length > 0) {
               footLinks.push(h('a', {
                 className: 'dzh-link', href: '#', key: 'collapseq',
-                onClick: event => { event.preventDefault(); setExpanded(null); },
+                onClick: event => {
+                  event.preventDefault();
+                  setExpanded(null);
+                  requestAnimationFrame(() => requestAnimationFrame(() => scrollToQuestion(item.url)));
+                },
               }, t('collapseQuestionAll')));
             }
             if (footLinks.length > 0) {
@@ -979,7 +1001,11 @@ window.__ModuleLoader__.load({
         if (status.phase === 'loading' && status.items.length === 0) return h('div', { className: 'dzh-note' }, t('loading'));
         if (status.phase === 'error') return h('div', { className: 'dzh-err' }, `${t('loadFailed')}：${status.error}`);
         if (status.items.length === 0) return h('div', { className: 'dzh-note' }, t('empty'));
-        return status.items.map((item, index) => h('div', { className: 'dzh-item', key: item.questionId || String(index) },
+        return status.items.map((item, index) => h('div', {
+          className: 'dzh-item',
+          key: item.questionId || String(index),
+          ref: el => { itemRefs.current[item.url] = el; },
+        },
           h('div', { className: 'dzh-row', onClick: () => toggle(item) },
             h('span', { className: 'dzh-rank' }, String(index + 1)),
             h('span', { className: 'dzh-titletext' }, item.title),
@@ -994,7 +1020,11 @@ window.__ModuleLoader__.load({
         if (recommend.phase === 'error') return h('div', { className: 'dzh-err' }, `${t('loadFailed')}：${recommend.error}`);
         if (recommend.items.length === 0) return h('div', { className: 'dzh-note' }, t('empty'));
         return [
-          ...recommend.items.map((item, index) => h('div', { className: 'dzh-item', key: `${item.questionId}-${index}` },
+          ...recommend.items.map((item, index) => h('div', {
+            className: 'dzh-item',
+            key: `${item.questionId}-${index}`,
+            ref: el => { itemRefs.current[item.url] = el; },
+          },
             h('div', { className: 'dzh-row', onClick: () => toggle(item) },
               h('span', { className: 'dzh-titletext' }, item.title),
               h('span', { className: 'dzh-meta' },
