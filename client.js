@@ -189,9 +189,10 @@ const CSS = `
 .dzh-comment .dzh-content{font-size:12px;color:var(--dsw-alias-label-secondary);}
 .dzh-commentmeta{display:flex;gap:10px;align-items:center;}
 .dzh-children{margin-left:24px;border-left:2px dashed var(--dsw-alias-border-l1);padding-left:10px;display:flex;flex-direction:column;gap:8px;}
-.dzh-sortpills{display:inline-flex;gap:4px;margin-left:auto;}
-.dzh-sortpill{border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);border-radius:999px;padding:1px 10px;cursor:pointer;font-size:11px;}
-.dzh-sortpill.active{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:#fff;}
+.dzh-sortpills{display:inline-flex;gap:4px;margin-left:auto;flex:none;}
+.dzh-sortpill{flex:none;min-width:52px;text-align:center;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);border-radius:999px;padding:2px 12px;cursor:pointer;font-size:12px;}
+.dzh-sortpill:hover{color:var(--dsw-alias-label-primary);}
+.dzh-sortpill.active{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-overlay);font-weight:600;}
 .dzh-content img{cursor:zoom-in;}
 .dzh-lightbox{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;z-index:200;cursor:zoom-out;padding:24px;}
 .dzh-lightbox img{max-width:92vw;max-height:84vh;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.5);}
@@ -381,6 +382,8 @@ window.__ModuleLoader__.load({
       const [commentsOrder, setCommentsOrder] = useState({});
       const [lightbox, setLightbox] = useState(null);
       const pendingComments = useRef(new Set());
+      const answersRef = useRef({});
+      answersRef.current = answers;
       const recommendRef = useRef(recommend);
       const recommendSentinel = useRef(null);
       recommendRef.current = recommend;
@@ -535,30 +538,47 @@ window.__ModuleLoader__.load({
       }, [loadHotList]);
 
       const loadAnswers = useCallback(async (questionUrl, offset, append, order = 'default') => {
+        const prevItems = append ? (answersRef.current[questionUrl]?.items ?? []) : [];
         setAnswers(current => {
-          const previous = current[questionUrl] ?? { items: [] };
-          const base = append ? previous : { items: [] };
+          const base = append ? (current[questionUrl] ?? { items: prevItems }) : { items: [] };
           return {
             ...current,
             [questionUrl]: { ...base, phase: 'loading', error: null },
           };
         });
         try {
-          const value = await callApi('answers', `?url=${encodeURIComponent(questionUrl)}&offset=${offset}&limit=10&order=${order}`);
+          // Offset paging can return pages of already-seen answers (the list
+          // shifts under a fixed offset). Keep advancing — up to 4 pages —
+          // until fresh answers arrive or the feed ends, so 加载更多回答
+          // always visibly adds content.
+          const seen = new Set(prevItems.map(p => p.url));
+          const collected = [];
+          let cur = offset;
+          let nextOffset = null;
+          let isEnd = false;
+          for (let page = 0; page < 4; page += 1) {
+            const value = await callApi('answers', `?url=${encodeURIComponent(questionUrl)}&offset=${cur}&limit=10&order=${order}`);
+            for (const item of value.items) {
+              if (item.url && !seen.has(item.url)) {
+                seen.add(item.url);
+                collected.push(item);
+              }
+            }
+            nextOffset = value.paging.nextOffset;
+            isEnd = value.paging.isEnd;
+            if (isEnd || collected.length > 0) break;
+            cur = nextOffset !== null ? Number(nextOffset) : Number(cur) + 10;
+          }
           setAnswers(current => {
-            const previous = current[questionUrl] ?? { items: [] };
-            // The feeds endpoint may repeat answers across pages (offset-based
-            // paging on a shifting list) — dedupe by answer URL.
-            const items = append
-              ? [...previous.items, ...value.items.filter(item => !previous.items.some(p => p.url && p.url === item.url))]
-              : value.items;
+            const previous = current[questionUrl] ?? { items: prevItems };
+            const items = append ? [...previous.items, ...collected] : collected;
             return {
               ...current,
               [questionUrl]: {
                 phase: 'ready',
                 items,
-                nextOffset: value.paging.nextOffset,
-                isEnd: value.paging.isEnd,
+                nextOffset,
+                isEnd,
                 error: null,
                 order,
               },
@@ -926,24 +946,26 @@ window.__ModuleLoader__.load({
               );
             }));
             if (state.items.length === 0) parts.push(h('div', { className: 'dzh-note', key: 'anone' }, t('notLoggedIn')));
-            const hasOpen = opened.length > 0;
-            if (!state.isEnd || hasOpen) {
+            // 底部操作条：加载更多（未到底时）+ 折叠该回答（有回答时），常驻可见。
+            const footLinks = [];
+            if (!state.isEnd) {
+              footLinks.push(h('button', {
+                className: 'dzh-btn', key: 'more',
+                onClick: () => void loadAnswers(item.url, Number(state.nextOffset ?? 0), true, aOrder),
+              }, t('loadMore')));
+            }
+            if (state.items.length > 0) {
+              footLinks.push(h('a', {
+                className: 'dzh-link', href: '#', key: 'collapse',
+                onClick: event => { event.preventDefault(); collapseAllAnswers(item.url); },
+              }, t('collapseAnswer')));
+            }
+            if (footLinks.length > 0) {
               parts.push(h('div', { className: 'dzh-links', key: 'alistfoot' },
-                !state.isEnd
-                  ? h('button', {
-                    className: 'dzh-btn',
-                    onClick: () => void loadAnswers(item.url, Number(state.nextOffset ?? 0), true, aOrder),
-                  }, t('loadMore'))
-                  : null,
-                !state.isEnd && hasOpen ? ' · ' : null,
-                hasOpen
-                  ? h('a', {
-                    className: 'dzh-link', href: '#',
-                    onClick: event => { event.preventDefault(); collapseAllAnswers(item.url); },
-                  }, t('collapseAnswer'))
-                  : null,
+                ...footLinks.flatMap((el, i) => (i > 0 ? [' · ', el] : [el])),
               ));
-            } else if (state.items.length > 0) {
+            }
+            if (state.isEnd && state.items.length > 0) {
               parts.push(h('div', { className: 'dzh-note', key: 'aend' }, t('noMore')));
             }
           }
