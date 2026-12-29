@@ -286,16 +286,18 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
     },
 
     /**
-     * Full answers for one question via the internal feeds API.
-     * Tries api.zhihu.com first and remembers the working base; maps
-     * rows defensively so first-run field drift degrades to excerpt only.
+     * Full answers for one question via the internal answers API.
+     * Ground truth (probed 2026-12): the /feeds endpoint IGNORES offset and
+     * order (every page returns the same top answers), while
+     * /api/v4/questions/{qid}/answers honors offset paging (disjoint pages)
+     * and sort_by=default|updated — so this endpoint is the one to use.
      */
     async internalAnswers(cookieString, questionUrl, offset = 0, limit = 5, order = 'default') {
       const qid = /question\/(\d+)/.exec(questionUrl)?.[1];
       if (!qid) throw fail('bad-request', '无法从链接解析问题 id。');
       this.consumeInternalQuota();
-      const feedsOrder = order === 'time' ? 'time' : 'default';
-      const path = `/api/v4/questions/${qid}/feeds?include=content,excerpt,voteup_count,comment_count&limit=${Math.min(20, Math.max(1, limit))}&offset=${Math.max(0, offset)}&order=${feedsOrder}`;
+      const sortBy = order === 'time' ? 'updated' : 'default';
+      const path = `/api/v4/questions/${qid}/answers?include=content,excerpt,voteup_count,comment_count&limit=${Math.min(20, Math.max(1, limit))}&offset=${Math.max(0, offset)}&sort_by=${sortBy}`;
       const { status, body } = await this.internalRequest(path, cookieString);
       if (status !== 200 || body === null || typeof body !== 'object' || !Array.isArray(body.data)) {
         const code = body !== null && typeof body === 'object' && body.error !== null && typeof body.error === 'object'

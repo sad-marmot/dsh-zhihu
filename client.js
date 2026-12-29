@@ -946,7 +946,8 @@ window.__ModuleLoader__.load({
               );
             }));
             if (state.items.length === 0) parts.push(h('div', { className: 'dzh-note', key: 'anone' }, t('notLoggedIn')));
-            // 底部操作条：加载更多（未到底时）+ 折叠该回答（有回答时），常驻可见。
+            // 底部操作条：加载更多（未到底时）+ 折叠该回答（有已展开回答时）。
+            const hasOpen = opened.length > 0;
             const footLinks = [];
             if (!state.isEnd) {
               footLinks.push(h('button', {
@@ -954,7 +955,7 @@ window.__ModuleLoader__.load({
                 onClick: () => void loadAnswers(item.url, Number(state.nextOffset ?? 0), true, aOrder),
               }, t('loadMore')));
             }
-            if (state.items.length > 0) {
+            if (hasOpen) {
               footLinks.push(h('a', {
                 className: 'dzh-link', href: '#', key: 'collapse',
                 onClick: event => { event.preventDefault(); collapseAllAnswers(item.url); },
@@ -965,7 +966,7 @@ window.__ModuleLoader__.load({
                 ...footLinks.flatMap((el, i) => (i > 0 ? [' · ', el] : [el])),
               ));
             }
-            if (state.isEnd && state.items.length > 0) {
+            if (state.isEnd && state.items.length > 0 && !hasOpen) {
               parts.push(h('div', { className: 'dzh-note', key: 'aend' }, t('noMore')));
             }
           }
