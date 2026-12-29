@@ -505,7 +505,7 @@ window.__ModuleLoader__.load({
       const loadRecommend = useCallback(async (cursor, append) => {
         setRecommend(current => ({ ...current, phase: 'loading', error: null }));
         try {
-          const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '?limit=10';
+          const query = cursor ? `?cursor=${encodeURIComponent(cursor)}&limit=20` : '?limit=10';
           const value = await callApi('recommend', query);
           setRecommend(current => ({
             phase: 'ready',
