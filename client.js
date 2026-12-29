@@ -665,14 +665,8 @@ window.__ModuleLoader__.load({
       }, [lightbox]);
 
       const toggle = useCallback(item => {
-        const collapsing = item.url === expanded;
-        setExpanded(collapsing ? null : item.url);
-        if (collapsing) {
-          // Restore the viewport after the detail unmounts (height shrinks),
-          // so the user lands back on the question row instead of the list end.
-          requestAnimationFrame(() => requestAnimationFrame(() => scrollToQuestion(item.url)));
-        }
-      }, [expanded, scrollToQuestion]);
+        setExpanded(current => (current === item.url ? null : item.url));
+      }, []);
 
       function fmtTime(seconds) {
         if (!seconds) return '';
