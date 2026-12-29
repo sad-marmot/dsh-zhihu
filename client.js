@@ -229,6 +229,7 @@ const CSS = `
 window.__ModuleLoader__.load({
   id: '@qbj/dsh-zhihu',
   factory(require) {
+    console.log('[dsh-zhihu] client build 2c-4 loaded');
     const React = require('react');
     const { useState, useEffect, useCallback, useRef } = React;
     const h = React.createElement;
@@ -643,12 +644,14 @@ window.__ModuleLoader__.load({
         void loadComments(aid, 0, false, order);
       }, [loadComments]);
 
-      // 无限滚动：哨兵常驻观察。还有下一页时触底预载；到底后继续滚动
-      // 自动开新一轮推荐（8 秒冷却防连发），按 URL 去重不重复。
+      // 无限滚动：哨兵常驻观察。注意 root 必须指定为滚动容器 .dzh-body
+      // 本身——rootMargin 只扩展 root 矩形，不扩展中间滚动容器的裁剪框，
+      // 用默认视口做 root 时预载永远不会提前触发。
       useEffect(() => {
         if (tab !== 'recommend') return;
         const sentinel = recommendSentinel.current;
         if (!sentinel) return;
+        const container = sentinel.closest('.dzh-body');
         const observer = new IntersectionObserver(entries => {
           if (!entries.some(e => e.isIntersecting)) return;
           const cur = recommendRef.current;
@@ -661,7 +664,10 @@ window.__ModuleLoader__.load({
             lastRecycleAt.current = Date.now();
             void loadRecommend(null, true);
           }
-        }, { rootMargin: '1200px 0px 1200px 0px' });
+        }, {
+          root: container ?? null,
+          rootMargin: '1200px 0px 1200px 0px',
+        });
         observer.observe(sentinel);
         return () => observer.disconnect();
       }, [tab, recommend.phase, recommend.isEnd, recommend.nextCursor, loadRecommend]);
