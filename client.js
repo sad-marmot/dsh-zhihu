@@ -46,6 +46,7 @@ const DICT = {
     expandQuestion: '展开完整问题',
     collapseQuestion: '收起，只看摘要',
     collapseAnswer: '折叠该回答',
+    collapseQuestionAll: '折叠该问题',
     noQuestionDetail: '（该问题没有补充描述）',
     answersCollapsedHint: '回答默认折叠 · 点击标题阅读全文',
     sortDefault: '默认',
@@ -107,6 +108,7 @@ const DICT = {
     expandQuestion: 'Show full question',
     collapseQuestion: 'Collapse to digest',
     collapseAnswer: 'Collapse this answer',
+    collapseQuestionAll: 'Collapse question',
     noQuestionDetail: '(This question has no extra description.)',
     answersCollapsedHint: 'Answers collapsed by default · click a title to read the full text',
     sortDefault: 'Default',
@@ -614,11 +616,6 @@ window.__ModuleLoader__.load({
         void loadAnswers(questionUrl, 0, false, order);
       }, [loadAnswers]);
 
-      /** Collapse every opened answer of one question. */
-      const collapseAllAnswers = useCallback(questionUrl => {
-        setOpenAnswers(current => ({ ...current, [questionUrl]: [] }));
-      }, []);
-
       /** Switch comment sort: reset and refetch the root page. */
       const changeCommentsOrder = useCallback((aid, order) => {
         setCommentsOrder(current => ({ ...current, [aid]: order }));
@@ -891,9 +888,12 @@ window.__ModuleLoader__.load({
           parts.push(h('div', { className: 'dzh-note', key: 'note' }, t('notLoggedIn')));
         } else {
           const state = answers[item.url];
-          if (!state || state.phase === 'loading') {
+          // 加载更多时保留已加载列表原样渲染（不卸载），仅在底部显示加载
+          // 指示——否则 DOM 塌缩会把滚动位置钳回问题顶部。
+          const isLoading = state && state.phase === 'loading';
+          if (!state) {
             parts.push(h('div', { className: 'dzh-note', key: 'aload' }, t('loading')));
-          } else if (state.phase === 'error') {
+          } else if (state.phase === 'error' && state.items.length === 0) {
             parts.push(h('div', { className: 'dzh-err', key: 'aerr' }, state.error));
           } else {
             const aOrder = answersOrder[item.url] ?? 'default';
@@ -946,27 +946,28 @@ window.__ModuleLoader__.load({
               );
             }));
             if (state.items.length === 0) parts.push(h('div', { className: 'dzh-note', key: 'anone' }, t('notLoggedIn')));
-            // 底部操作条：加载更多（未到底时）+ 折叠该回答（有已展开回答时）。
-            const hasOpen = opened.length > 0;
+            // 底部操作条：加载更多（未到底时）+ 折叠该问题（收起整个展开区）。
             const footLinks = [];
-            if (!state.isEnd) {
+            if (isLoading) {
+              footLinks.push(h('span', { className: 'dzh-note', key: 'moreloading' }, t('loading')));
+            } else if (!state.isEnd) {
               footLinks.push(h('button', {
                 className: 'dzh-btn', key: 'more',
                 onClick: () => void loadAnswers(item.url, Number(state.nextOffset ?? 0), true, aOrder),
               }, t('loadMore')));
             }
-            if (hasOpen) {
+            if (state.items.length > 0) {
               footLinks.push(h('a', {
-                className: 'dzh-link', href: '#', key: 'collapse',
-                onClick: event => { event.preventDefault(); collapseAllAnswers(item.url); },
-              }, t('collapseAnswer')));
+                className: 'dzh-link', href: '#', key: 'collapseq',
+                onClick: event => { event.preventDefault(); setExpanded(null); },
+              }, t('collapseQuestionAll')));
             }
             if (footLinks.length > 0) {
               parts.push(h('div', { className: 'dzh-links', key: 'alistfoot' },
                 ...footLinks.flatMap((el, i) => (i > 0 ? [' · ', el] : [el])),
               ));
             }
-            if (state.isEnd && state.items.length > 0 && !hasOpen) {
+            if (state.isEnd && state.items.length > 0) {
               parts.push(h('div', { className: 'dzh-note', key: 'aend' }, t('noMore')));
             }
           }
