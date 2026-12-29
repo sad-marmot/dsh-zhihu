@@ -666,7 +666,7 @@ window.__ModuleLoader__.load({
           }
         }, {
           root: container ?? null,
-          rootMargin: '1200px 0px 1200px 0px',
+          rootMargin: '600px 0px 600px 0px',
         });
         observer.observe(sentinel);
         return () => observer.disconnect();
