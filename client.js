@@ -52,6 +52,7 @@ const DICT = {
     sortDefault: '默认',
     sortNewest: '最新',
     sortHot: '热门',
+    recycleHint: '已经到底了 · 继续滚动会加载新内容',
     digestLabel: '问题摘要（点击展开完整内容）',
     questionFullLabel: '问题全文',
     commentsLabel: '评论',
@@ -114,6 +115,7 @@ const DICT = {
     sortDefault: 'Default',
     sortNewest: 'Newest',
     sortHot: 'Top',
+    recycleHint: 'End of feed · keep scrolling for fresh content',
     digestLabel: 'Question digest (click to expand)',
     questionFullLabel: 'Full question',
     commentsLabel: 'Comments',
@@ -383,6 +385,7 @@ window.__ModuleLoader__.load({
       const [answersOrder, setAnswersOrder] = useState({});
       const [commentsOrder, setCommentsOrder] = useState({});
       const [lightbox, setLightbox] = useState(null);
+      const lastRecycleAt = useRef(0);
       const pendingComments = useRef(new Set());
       const answersRef = useRef({});
       answersRef.current = answers;
@@ -640,19 +643,24 @@ window.__ModuleLoader__.load({
         void loadComments(aid, 0, false, order);
       }, [loadComments]);
 
-      // Infinite scroll for the recommend feed: a sentinel below the list
-      // triggers the next cursor page while it is visible and more remain.
+      // 无限滚动：哨兵常驻观察。还有下一页时触底预载；到底后继续滚动
+      // 自动开新一轮推荐（8 秒冷却防连发），按 URL 去重不重复。
       useEffect(() => {
         if (tab !== 'recommend') return;
-        const st = recommendRef.current;
         const sentinel = recommendSentinel.current;
         if (!sentinel) return;
-        if (!(st.phase === 'ready' && !st.isEnd && st.nextCursor)) return;
         const observer = new IntersectionObserver(entries => {
           if (!entries.some(e => e.isIntersecting)) return;
           const cur = recommendRef.current;
-          if (cur.phase === 'loading' || cur.isEnd || !cur.nextCursor) return;
-          void loadRecommend(cur.nextCursor, true);
+          if (cur.phase === 'loading') return;
+          if (!cur.isEnd && cur.nextCursor) {
+            void loadRecommend(cur.nextCursor, true);
+            return;
+          }
+          if (Date.now() - lastRecycleAt.current > 8000) {
+            lastRecycleAt.current = Date.now();
+            void loadRecommend(null, true);
+          }
         }, { rootMargin: '1200px 0px 1200px 0px' });
         observer.observe(sentinel);
         return () => observer.disconnect();
@@ -1030,14 +1038,16 @@ window.__ModuleLoader__.load({
           )),
           // Infinite scroll sentinel: observed while more pages remain; when
           // everything is loaded it just reads as the end of the feed.
-          !recommend.isEnd
-            ? h('div', {
-              key: 'recsentinel',
-              ref: recommendSentinel,
-              className: 'dzh-note',
-              style: { textAlign: 'center', padding: '8px 0' },
-            }, recommend.phase === 'loading' ? t('loading') : '')
-            : h('div', { className: 'dzh-note', key: 'recend', style: { textAlign: 'center' } }, t('noMore')),
+          // 哨兵常驻：isEnd 时也不消失（否则 observer 失去观察目标，
+          // 无限滚动会永久停摆），到底后继续滚动自动开新一轮补给。
+          h('div', {
+            key: 'recsentinel',
+            ref: recommendSentinel,
+            className: 'dzh-note',
+            style: { textAlign: 'center', padding: '8px 0' },
+          },
+            recommend.phase === 'loading' ? t('loading')
+              : recommend.isEnd ? t('recycleHint') : ''),
         ];
       }
 
