@@ -503,15 +503,33 @@ window.__ModuleLoader__.load({
       }, [comments, commentsOpen, loadComments]);
 
       const loadRecommend = useCallback(async (cursor, append) => {
+        const prevUrls = new Set(append ? recommendRef.current.items.map(i => i.url) : []);
         setRecommend(current => ({ ...current, phase: 'loading', error: null }));
         try {
-          const query = cursor ? `?cursor=${encodeURIComponent(cursor)}&limit=20` : '?limit=10';
-          const value = await callApi('recommend', query);
+          // 上游每个游标页固定只回 6 张卡片（limit 参数被服务端忽略）——
+          // 自动串联游标页，直到凑够 20 条或到底（最多 4 页）。
+          const collected = [];
+          let cur = cursor;
+          let nextCursor = null;
+          let isEnd = false;
+          for (let page = 0; page < 4; page += 1) {
+            const query = cur ? `?cursor=${encodeURIComponent(cur)}&limit=20` : '?limit=20';
+            const value = await callApi('recommend', query);
+            for (const item of value.items) {
+              if (!prevUrls.has(item.url) && !collected.some(c => c.url === item.url)) {
+                collected.push(item);
+              }
+            }
+            nextCursor = value.paging.nextCursor;
+            isEnd = value.paging.isEnd;
+            if (isEnd || collected.length >= 20 || !nextCursor) break;
+            cur = nextCursor;
+          }
           setRecommend(current => ({
             phase: 'ready',
-            items: append ? [...current.items, ...value.items] : value.items,
-            nextCursor: value.paging.nextCursor,
-            isEnd: value.paging.isEnd,
+            items: append ? [...current.items, ...collected] : collected,
+            nextCursor,
+            isEnd,
             error: null,
           }));
         } catch (error) {

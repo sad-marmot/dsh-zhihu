@@ -203,7 +203,19 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
      */
     async recommend(cursor, limit = 10) {
       await throttle();
-      const url = cursor ? `${RECOMMEND_URL}?${cursor}` : `${RECOMMEND_URL}?limit=${limit}`;
+      // The cursor (upstream paging.next query string) already carries its own
+      // limit — rebuild the query with URLSearchParams so our limit REPLACES
+      // it; appending a second limit= would lose to the original on most
+      // servers (first value wins).
+      const wanted = String(Math.min(20, Math.max(1, limit)));
+      let url;
+      if (cursor) {
+        const qs = new URLSearchParams(cursor);
+        qs.set('limit', wanted);
+        url = `${RECOMMEND_URL}?${qs.toString()}`;
+      } else {
+        url = `${RECOMMEND_URL}?limit=${wanted}`;
+      }
       const { status, body } = await fetchJson(url);
       const rows = body !== null && typeof body === 'object' && Array.isArray(body.dataV1) ? body.dataV1
         : body !== null && typeof body === 'object' && Array.isArray(body.data) ? body.data : null;
