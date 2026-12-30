@@ -450,6 +450,14 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
           const items = body.data
             .map(row => (row !== null && typeof row === 'object' ? mapComment(row) : null))
             .filter(item => item !== null && item.id !== '');
+          // Inline the actual images for 查看图片 anchors (host-side redirect
+          // resolution — the browser cannot fetch these with the cookie).
+          for (const item of items) {
+            item.content = await this.rewriteImageAnchors(item.content, cookieString);
+            for (const child of item.inlineChildren) {
+              child.content = await this.rewriteImageAnchors(child.content, cookieString);
+            }
+          }
           const paging = body.paging !== null && typeof body.paging === 'object' ? body.paging : {};
           let nextOffset = null;
           if (paging.is_end !== true && typeof paging.next === 'string' && paging.next) {
@@ -492,6 +500,68 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
       const code = lastBody !== null && typeof lastBody === 'object' && lastBody.error !== null && typeof lastBody.error === 'object'
         ? lastBody.error.code : undefined;
       throw fail('internal-failed', `评论请求失败（HTTP ${lastStatus}${code !== undefined ? `，code=${code}` : ''}）`, { httpStatus: lastStatus, upstreamCode: code });
+    },
+
+    /**
+     * Comment images: comment_v5 does not embed <img> — an image comment's
+     * content carries an anchor「查看图片」whose href IS the image resource
+     * endpoint (api.zhihu.com/comments/{cid}/comment/{token}); with the login
+     * cookie it redirects to the pic*.zhimg.com CDN URL. The browser cannot
+     * fetch it (no zhihu cookie on <img> requests), so resolve it host-side.
+     */
+    async resolveCommentImage(href, cookieString) {
+      const key = `img:${href}`;
+      const cached = cacheGet(key);
+      if (cached !== undefined) return cached;
+      await throttle();
+      let url = href;
+      let finalUrl = null;
+      try {
+        for (let hop = 0; hop < 4 && finalUrl === null; hop += 1) {
+          const res = await fetch(url, {
+            headers: hop === 0
+              ? { Cookie: String(cookieString ?? ''), 'User-Agent': USER_AGENT }
+              : { 'User-Agent': USER_AGENT },
+            redirect: 'manual',
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          const contentType = res.headers.get('content-type') ?? '';
+          if (res.status >= 300 && res.status < 400) {
+            const loc = res.headers.get('location');
+            if (loc) {
+              url = loc;
+              continue;
+            }
+            break;
+          }
+          if (res.ok && contentType.startsWith('image/')) finalUrl = url;
+          break;
+        }
+      } catch {
+        finalUrl = null;
+      }
+      cacheSet(key, finalUrl);
+      return finalUrl;
+    },
+
+    /**
+     * Rewrite「查看图片」anchors into resolved inline <img> tags. Resolution
+     * failures keep the original anchor (current behavior) instead of losing
+     * the comment text.
+     */
+    async rewriteImageAnchors(content, cookieString) {
+      if (!content || !content.includes('查看图片')) return content;
+      const anchorRe = /<a[^>]*href="(https:\/\/api\.zhihu\.com\/comments\/[^"]+)"[^>]*>[^<]*查看图片[^<]*<\/a>/g;
+      const matches = [...content.matchAll(anchorRe)];
+      if (matches.length === 0) return content;
+      let out = content;
+      for (const match of matches) {
+        const finalUrl = await this.resolveCommentImage(match[1], cookieString);
+        if (finalUrl) {
+          out = out.replace(match[0], `<img src="${finalUrl.replace(/"/g, '&quot;')}" alt="图片">`);
+        }
+      }
+      return out;
     },
 
     /**
