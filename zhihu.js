@@ -74,11 +74,17 @@ export function sanitizeZhihuHtml(html) {
       const eq = pair.indexOf('=');
       const name = pair.slice(0, eq).trim().toLowerCase();
       const value = pair.slice(eq + 1).replace(/^['"]|['"]$/g, '');
-      if (tag === 'a' && name === 'href' && /^https?:\/\//i.test(value)) {
-        kept.push(`href="${value.replace(/"/g, '&quot;')}"`);
+      // Zhihu serves most images as protocol-relative (//picx.zhimg.com/...)
+      // — normalize to https so the img survives the URL whitelist.
+      const safeUrl = v => /^https?:\/\//i.test(v) ? v
+        : /^\/\//.test(v) ? `https:${v}` : null;
+      if (tag === 'a' && name === 'href') {
+        const u = safeUrl(value);
+        if (u) kept.push(`href="${u.replace(/"/g, '&quot;')}"`);
       }
-      if (tag === 'img' && (name === 'src' || name === 'data-actualsrc') && /^https?:\/\//i.test(value)) {
-        kept.push(`src="${value.replace(/"/g, '&quot;')}"`);
+      if (tag === 'img' && (name === 'src' || name === 'data-actualsrc')) {
+        const u = safeUrl(value);
+        if (u) kept.push(`src="${u.replace(/"/g, '&quot;')}"`);
       }
       if (tag === 'img' && name === 'alt' && value) {
         kept.push(`alt="${value.replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`);
@@ -88,6 +94,8 @@ export function sanitizeZhihuHtml(html) {
     // source in data-actualsrc.
     const sources = kept.filter(attr => attr.startsWith('src='));
     const deduped = kept.filter(attr => !attr.startsWith('src=') || attr === sources[sources.length - 1]);
+    // An img whose src got dropped must not survive as an empty tag.
+    if (tag === 'img' && !deduped.some(attr => attr.startsWith('src='))) return '';
     return deduped.length ? ` ${deduped.join(' ')}` : '';
   }
 }
