@@ -716,9 +716,11 @@ window.__ModuleLoader__.load({
       function renderChildComments(cid) {
         const st = children[cid];
         if (!st || !st.open) return null;
-        const body = st.phase === 'loading'
+        // 加载更多时保留已加载回复（不卸载），仅在底部显示加载指示。
+        const keepList = st.items.length > 0;
+        const body = st.phase === 'loading' && !keepList
           ? h('div', { className: 'dzh-note' }, t('loading'))
-          : st.phase === 'error'
+          : st.phase === 'error' && !keepList
             ? h('div', { className: 'dzh-err' }, st.error)
             : st.items.length === 0
               ? h('div', { className: 'dzh-note', style: { fontSize: 11 } },
@@ -735,6 +737,7 @@ window.__ModuleLoader__.load({
               ));
         return h('div', { className: 'dzh-children' },
           body,
+          st.phase === 'loading' && keepList ? h('div', { className: 'dzh-note' }, t('loading')) : null,
           st.phase === 'ready' && !st.isEnd && st.items.length > 0
             ? h('div', { className: 'dzh-links' },
               h('a', {
@@ -816,21 +819,26 @@ window.__ModuleLoader__.load({
             onClick: () => changeCommentsOrder(aid, 'ts'),
           }, t('sortNewest')),
         );
-        const body = !st || st.phase === 'loading'
+        // 加载更多时保留已加载评论（不卸载），仅在底部显示加载指示。
+        const keepList = st && st.items.length > 0;
+        const body = !st || (st.phase === 'loading' && !keepList)
           ? [h('div', { className: 'dzh-note', key: 'cload' }, t('loading'))]
-          : st.phase === 'error'
+          : st.phase === 'error' && !keepList
             ? [h('div', { className: 'dzh-err', key: 'cerr' }, st.error)]
             : [
               st.items.length === 0 ? h('div', { className: 'dzh-note', key: 'cnone' }, t('noComments')) : null,
               ...st.items.map(renderComment),
+              st.phase === 'loading'
+                ? h('div', { className: 'dzh-note', key: 'cloading' }, t('loading'))
+                : null,
               h('div', { className: 'dzh-links', key: 'clinks' },
-                !st.isEnd
+                !st.isEnd && st.phase !== 'loading'
                   ? h('a', {
                     className: 'dzh-link', href: '#',
                     onClick: event => { event.preventDefault(); void loadComments(aid, Number(st.nextOffset ?? 0), true, order); },
                   }, t('moreComments'))
                   : null,
-                !st.isEnd ? ' · ' : null,
+                !st.isEnd && st.phase !== 'loading' ? ' · ' : null,
                 h('a', {
                   className: 'dzh-link', href: '#',
                   onClick: event => { event.preventDefault(); setCommentsOpen(current => ({ ...current, [aid]: false })); },
