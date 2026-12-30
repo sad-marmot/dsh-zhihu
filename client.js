@@ -167,13 +167,13 @@ const CSS = `
 .dzh-meta{color:var(--dsw-alias-label-secondary);font-size:12px;white-space:nowrap;}
 .dzh-detail{padding:2px 14px 12px 44px;display:flex;flex-direction:column;gap:8px;}
 .dzh-excerpt{margin:0;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;}
-.dzh-links{display:flex;gap:12px;}
-.dzh-link{color:var(--dsw-alias-brand-primary);text-decoration:none;}
-.dzh-link:hover{text-decoration:underline;}
+.dzh-links{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.dzh-link{display:inline-block;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);text-decoration:none;border-radius:999px;padding:2px 12px;font-size:12px;line-height:1.6;cursor:pointer;}
+.dzh-link:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);text-decoration:none;}
 .dzh-answer{border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px;display:flex;flex-direction:column;gap:4px;}
 .dzh-answerhead{display:flex;align-items:baseline;gap:8px;}
 .dzh-author{font-weight:600;}
-.dzh-btn{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border-radius:6px;padding:3px 12px;cursor:pointer;font-size:12px;}
+.dzh-btn{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border-radius:999px;padding:2px 12px;cursor:pointer;font-size:12px;line-height:1.6;}
 .dzh-btn:hover{border-color:var(--dsw-alias-brand-primary);}
 .dzh-btn:disabled{opacity:.5;cursor:default;}
 .dzh-btn-primary{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:#fff;}
@@ -864,7 +864,6 @@ window.__ModuleLoader__.load({
                     onClick: event => { event.preventDefault(); void loadComments(aid, st.nextOffset ?? 0, true, order); },
                   }, t('moreComments'))
                   : null,
-                !st.isEnd && st.phase !== 'loading' ? ' · ' : null,
                 h('a', {
                   className: 'dzh-link', href: '#',
                   onClick: event => { event.preventDefault(); setCommentsOpen(current => ({ ...current, [aid]: false })); },
@@ -1001,7 +1000,6 @@ window.__ModuleLoader__.load({
                   : null,
                 isOpen && answer.url ? h('div', { className: 'dzh-links' },
                   h('a', { className: 'dzh-link', href: answer.url, target: '_blank', rel: 'noreferrer' }, t('openAnswer')),
-                  ' · ',
                   h('a', { className: 'dzh-link', href: '#', onClick: event => { event.preventDefault(); toggleAnswer(item.url, index); } }, t('collapseAnswer')),
                 ) : null,
                 isOpen && aid ? renderComments(aid) : null,
@@ -1029,9 +1027,7 @@ window.__ModuleLoader__.load({
               }, t('collapseQuestionAll')));
             }
             if (footLinks.length > 0) {
-              parts.push(h('div', { className: 'dzh-links', key: 'alistfoot' },
-                ...footLinks.flatMap((el, i) => (i > 0 ? [' · ', el] : [el])),
-              ));
+              parts.push(h('div', { className: 'dzh-links', key: 'alistfoot' }, footLinks));
             }
             if (state.isEnd && state.items.length > 0) {
               parts.push(h('div', { className: 'dzh-note', key: 'aend' }, t('noMore')));
