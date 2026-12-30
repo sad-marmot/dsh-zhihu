@@ -545,21 +545,38 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
     },
 
     /**
-     * Rewrite「查看图片」anchors into resolved inline <img> tags. Resolution
-     * failures keep the original anchor (current behavior) instead of losing
-     * the comment text.
+     * Rewrite「查看图片」anchors into resolved inline <img> tags. Two
+     * upstream shapes (both observed live 2026-12):
+     * - anchor href IS the pic*.zhimg.com CDN URL (often with
+     *   percent-encoded query, e.g. %3F %3D %2F) — inline directly;
+     * - anchor href is the api.zhihu.com/comments resource — resolve the
+     *   redirect chain with the cookie, then inline the final CDN URL.
+     * Resolution failures keep the original anchor (current behavior).
      */
     async rewriteImageAnchors(content, cookieString) {
       if (!content || !content.includes('查看图片')) return content;
-      const anchorRe = /<a[^>]*href="(https:\/\/api\.zhihu\.com\/comments\/[^"]+)"[^>]*>[^<]*查看图片[^<]*<\/a>/g;
-      const matches = [...content.matchAll(anchorRe)];
-      if (matches.length === 0) return content;
       let out = content;
-      for (const match of matches) {
+      let changed = false;
+      // Case 1: zhimg CDN href — decode and inline directly.
+      const cdnRe = /<a[^>]*href="((?:https:)?\/\/[^"]*zhimg\.com\/[^"]+)"[^>]*>[^<]*查看图片[^<]*<\/a>/g;
+      for (const match of [...out.matchAll(cdnRe)]) {
+        let decoded = match[1];
+        try { decoded = decodeURIComponent(decoded); } catch { /* keep as-is */ }
+        out = out.replace(match[0], `<img src="${decoded.replace(/"/g, '&quot;')}" alt="图片">`);
+        changed = true;
+      }
+      // Case 2: api resource href — resolve redirects with the cookie.
+      const apiRe = /<a[^>]*href="(https:\/\/api\.zhihu\.com\/comments\/[^"]+)"[^>]*>[^<]*查看图片[^<]*<\/a>/g;
+      for (const match of [...out.matchAll(apiRe)]) {
         const finalUrl = await this.resolveCommentImage(match[1], cookieString);
         if (finalUrl) {
           out = out.replace(match[0], `<img src="${finalUrl.replace(/"/g, '&quot;')}" alt="图片">`);
+          changed = true;
         }
+      }
+      if (changed) {
+        // The [图片] placeholder text is redundant once the image is inline.
+        out = out.replace(/\[图片\]/g, '').trim();
       }
       return out;
     },
