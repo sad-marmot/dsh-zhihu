@@ -387,6 +387,8 @@ window.__ModuleLoader__.load({
       const [commentsOrder, setCommentsOrder] = useState({});
       const [lightbox, setLightbox] = useState(null);
       const lastRecycleAt = useRef(0);
+      const commentsRef = useRef({});
+      commentsRef.current = comments;
       const pendingComments = useRef(new Set());
       const answersRef = useRef({});
       answersRef.current = answers;
@@ -420,32 +422,55 @@ window.__ModuleLoader__.load({
       }, []);
 
       const loadComments = useCallback(async (aid, offset, append, order = 'score') => {
+        // offset 是 comment_v5 的不透明游标字符串（paging.next 原样下发），
+        // 绝不可 Number() —— 会变 NaN 让上游退回第一页。
+        const prevItems = append ? (commentsRef.current[aid]?.items ?? []) : [];
         setComments(current => {
-          const prev = current[aid] ?? { items: [] };
+          const prev = current[aid] ?? { items: prevItems };
           return { ...current, [aid]: { ...prev, phase: 'loading', error: null } };
         });
         try {
-          const value = await callApi('comments', `?id=${aid}&offset=${offset}&limit=10&order=${order}`);
+          // 上游可能重复返回已见页：沿游标链自动向后跳（最多 3 页），
+          // 直到拉到新评论或到底。
+          const seen = new Set(prevItems.map(p => p.id));
+          const collected = [];
+          let cur = offset;
+          let nextOffset = null;
+          let isEnd = false;
+          let totals = null;
+          for (let page = 0; page < 3; page += 1) {
+            const value = await callApi('comments', `?id=${aid}&offset=${encodeURIComponent(String(cur))}&limit=10&order=${order}`);
+            for (const item of value.items) {
+              if (item.id && !seen.has(item.id)) {
+                seen.add(item.id);
+                collected.push(item);
+              }
+            }
+            nextOffset = value.paging.nextOffset;
+            isEnd = value.paging.isEnd;
+            totals = typeof value.totals === 'number' ? value.totals : totals;
+            if (isEnd || collected.length > 0 || !nextOffset) break;
+            cur = nextOffset;
+          }
           setComments(current => {
-            const prev = current[aid] ?? { items: [] };
-            const merged = append
-              ? [...prev.items, ...value.items.filter(item => !prev.items.some(p => p.id && p.id === item.id))]
-              : value.items;
+            const prev = current[aid] ?? { items: prevItems };
+            const items = append ? [...prev.items, ...collected] : collected;
             return {
               ...current,
               [aid]: {
                 phase: 'ready',
-                items: merged,
-                nextOffset: value.paging.nextOffset,
-                isEnd: value.paging.isEnd,
+                items,
+                nextOffset,
+                isEnd,
                 error: null,
+                totals,
               },
             };
           });
         } catch (error) {
           setComments(current => ({
             ...current,
-            [aid]: { ...(current[aid] ?? { items: [] }), phase: 'error', error: error.message },
+            [aid]: { ...(current[aid] ?? { items: prevItems }), phase: 'error', error: error.message },
           }));
         }
       }, []);
@@ -502,7 +527,8 @@ window.__ModuleLoader__.load({
             ...current,
             [aid]: { phase: 'loading', items: [], nextOffset: null, isEnd: true, error: null },
           }));
-          void loadComments(aid, 0, false);
+          // 首页游标必须是空串——comment_v5 对 offset=0 返回空数组。
+          void loadComments(aid, '', false);
         }
       }, [comments, commentsOpen, loadComments]);
 
@@ -641,7 +667,7 @@ window.__ModuleLoader__.load({
           ...current,
           [aid]: { phase: 'loading', items: [], nextOffset: null, isEnd: true, error: null },
         }));
-        void loadComments(aid, 0, false, order);
+        void loadComments(aid, '', false, order);
       }, [loadComments]);
 
       // 无限滚动：哨兵常驻观察。注意 root 必须指定为滚动容器 .dzh-body
@@ -835,7 +861,7 @@ window.__ModuleLoader__.load({
                 !st.isEnd && st.phase !== 'loading'
                   ? h('a', {
                     className: 'dzh-link', href: '#',
-                    onClick: event => { event.preventDefault(); void loadComments(aid, Number(st.nextOffset ?? 0), true, order); },
+                    onClick: event => { event.preventDefault(); void loadComments(aid, st.nextOffset ?? 0, true, order); },
                   }, t('moreComments'))
                   : null,
                 !st.isEnd && st.phase !== 'loading' ? ' · ' : null,
@@ -851,7 +877,7 @@ window.__ModuleLoader__.load({
             onClick: () => toggleComments(aid),
           },
             h('span', { className: 'dzh-note', style: { fontSize: 11, fontWeight: 600 } },
-              `${t('commentsLabel')}${count !== null ? ` · ${count}` : ''}`),
+              `${t('commentsLabel')}${count !== null ? ` · ${count}${st.totals ? ` / ${st.totals}` : ''}` : ''}`),
             open ? sortPills : null,
             h('span', { className: 'dzh-meta', 'aria-hidden': true }, open ? '▾' : '▸'),
           ),

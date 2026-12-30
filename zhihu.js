@@ -393,9 +393,13 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
         : typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 ? String(offset)
         : '';
       const legacyOff = /^\d+$/.test(cursor) ? cursor : '0';
-      // v5 first pages use offset=0 (verified working for root comments);
-      // later pages take the opaque cursor from paging.next.
-      const v5Offset = cursor || '0';
+      // Ground truth (probed 2026-12): comment_v5 root_comment with
+      // offset=0 returns an EMPTY data array — the first page must send an
+      // EMPTY offset (same as the web client), and later pages take the
+      // opaque composite cursor from paging.next (e.g. 5_{cid}_0). Numeric
+      // offsets beyond page 1 also return empty. So pass the cursor through
+      // verbatim; never coerce '' to '0'.
+      const v5Offset = encodeURIComponent(cursor);
       // Ground truth from live website traffic (2026-12): comments live under
       // comment_v5 — root = /api/v4/comment_v5/answers/{aid}/root_comment,
       // child = /api/v4/comment_v5/comments/{cid}/child_comment, ordered by
