@@ -1167,7 +1167,12 @@ window.__ModuleLoader__.load({
             },
           });
           const probe = result.login && result.login.probe;
-          setStatus({ ok: Boolean(probe && probe.ok), text: probe && probe.ok ? t('cookieOk') : `${t('cookieBad')}：${probe ? JSON.stringify(probe) : '?'}` });
+          setStatus({
+            ok: Boolean(probe && probe.ok),
+            text: probe && probe.ok
+              ? `验证通过：已登录为「${probe.name || '知乎用户'}」，全文可用`
+              : `${t('cookieBad')}：${probe ? JSON.stringify(probe) : '?'}`,
+          });
         } catch (error) {
           setStatus({ ok: false, text: error.message });
         }

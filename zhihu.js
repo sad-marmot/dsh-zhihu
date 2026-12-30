@@ -167,13 +167,16 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
   }
 
   return {
-    /** Anonymous hot list. Resolves { items: [...] }. */
-    async hotList(limit = 30) {
+    /** Anonymous hot list. Resolves { items: [...] }. Cookie optional: when
+     *  the anonymous channel is risk-controlled, the login cookie backs it. */
+    async hotList(limit = 30, cookie) {
       const key = `hot:${limit}`;
       const cached = cacheGet(key);
       if (cached) return cached;
       await throttle();
-      const { status, body } = await fetchJson(`${HOT_LIST_URL}?limit=${limit}`);
+      const { status, body } = await fetchJson(`${HOT_LIST_URL}?limit=${limit}`, {
+        headers: cookie ? { Cookie: cookie } : {},
+      });
       const rows = body !== null && typeof body === 'object' && Array.isArray(body.data) ? body.data : null;
       if (!rows) throw fail('upstream', `知乎热榜请求失败（HTTP ${status}）`);
       const items = rows
@@ -201,7 +204,7 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
      * request signature needed, same as the hot list). Cursor pagination via
      * the official paging.next URL, reduced to its query string.
      */
-    async recommend(cursor, limit = 10) {
+    async recommend(cursor, limit = 10, cookie) {
       await throttle();
       // The cursor (upstream paging.next query string) already carries its own
       // limit — rebuild the query with URLSearchParams so our limit REPLACES
@@ -216,7 +219,9 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
       } else {
         url = `${RECOMMEND_URL}?limit=${wanted}`;
       }
-      const { status, body } = await fetchJson(url);
+      const { status, body } = await fetchJson(url, {
+        headers: cookie ? { Cookie: cookie } : {},
+      });
       const rows = body !== null && typeof body === 'object' && Array.isArray(body.dataV1) ? body.dataV1
         : body !== null && typeof body === 'object' && Array.isArray(body.data) ? body.data : null;
       if (!rows) throw fail('upstream', `知乎推荐请求失败（HTTP ${status}）`);
@@ -481,30 +486,21 @@ export function createZhihuClient({ timeoutMs = 10_000, minIntervalMs = 800, hot
       throw fail('internal-failed', `评论请求失败（HTTP ${lastStatus}${code !== undefined ? `，code=${code}` : ''}）`, { httpStatus: lastStatus, upstreamCode: code });
     },
 
-    /** One signed probe: verifies login + signature and reports field presence for first-run tuning. */
+    /**
+     * Login verification via /api/v4/me — proves the cookie identity directly
+     * without depending on the anonymous hot-list channel (which is subject
+     * to risk control). Returns the account name for display.
+     */
     async loginProbe(cookieString) {
       try {
-        // Probe with a guaranteed-live question (current hot-list top item) —
-        // hardcoded old ids age out and answer 404/4041 once the risk gate passes.
-        const hot = await this.hotList(5).catch(() => null);
-        const qid = hot !== null && Array.isArray(hot.items) && hot.items[0] ? hot.items[0].questionId : null;
-        if (!qid) return { ok: false, reason: 'probe: 无法获取热榜题目以构造探测请求' };
-        const { status, body } = await this.internalRequest(`/api/v4/questions/${qid}/feeds?include=content&limit=1&offset=0&order=default`, cookieString);
-        if (status !== 200 || body === null || typeof body !== 'object' || !Array.isArray(body.data)) {
-          const code = body !== null && typeof body === 'object' && body.error !== null && typeof body.error === 'object'
-            ? body.error.code : undefined;
-          return { ok: false, httpStatus: status, upstreamCode: code };
+        const { status, body } = await this.internalRequest('/api/v4/me', cookieString);
+        if (status === 200 && body !== null && typeof body === 'object'
+          && (typeof body.name === 'string' || typeof body.url_token === 'string')) {
+          return { ok: true, httpStatus: status, name: typeof body.name === 'string' ? body.name : '' };
         }
-        const first = body.data[0];
-        const answer = first !== null && typeof first === 'object' && first.target !== null && typeof first.target === 'object'
-          ? first.target : first;
-        return {
-          ok: true,
-          httpStatus: status,
-          items: body.data.length,
-          contentKey: Boolean(answer !== null && typeof answer === 'object' && typeof answer.content === 'string' && answer.content),
-          authorKey: Boolean(answer !== null && typeof answer === 'object' && answer.author !== null && typeof answer.author === 'object'),
-        };
+        const code = body !== null && typeof body === 'object' && body.error !== null && typeof body.error === 'object'
+          ? body.error.code : undefined;
+        return { ok: false, httpStatus: status, upstreamCode: code };
       } catch (error) {
         return { ok: false, reason: error.message };
       }

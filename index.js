@@ -165,10 +165,16 @@ export async function apply(ctx, config) {
         const login = await loginStatus(true);
         return { login };
       }
-      case 'GET hot-list':
-        return zhihu.hotList(clampInt(params.get('limit'), 5, 30, 30));
-      case 'GET recommend':
-        return zhihu.recommend(sanitizeCursor(params.get('cursor')), clampInt(params.get('limit'), 1, 20, 10));
+      case 'GET hot-list': {
+        // Cookie-backed: when the anonymous channel is risk-controlled the
+        // login cookie keeps the hot list working.
+        const cookie = await resolveCookie();
+        return zhihu.hotList(clampInt(params.get('limit'), 5, 30, 30), cookie);
+      }
+      case 'GET recommend': {
+        const cookie = await resolveCookie();
+        return zhihu.recommend(sanitizeCursor(params.get('cursor')), clampInt(params.get('limit'), 1, 20, 10), cookie);
+      }
       case 'GET answers': {
         const questionUrl = normalizeQuestionUrl(params.get('url') ?? '');
         if (!questionUrl) {
